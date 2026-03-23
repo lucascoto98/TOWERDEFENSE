@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tower Defense</title>
+    <style>
+        :root { 
+            --neon-green: #2ecc71; 
+            --neon-red: #e74c3c; 
+            --neon-blue: #3498db; 
+            --neon-yellow: #f1c40f;
+            --bg-dark: #0a0a0a;
+            --panel-bg: #161616;
+        }
+
+        body { 
+            background: var(--bg-dark); 
+            color: #eee; 
+            margin: 0; 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            touch-action: manipulation; /* Melhora resposta ao toque no mobile */
+            overflow-x: hidden;
+        }
+        
+        /* Barra de UI Superior */
+        #ui-header { 
+            width: 100%; 
+            max-width: 600px; 
+            display: flex; 
+            justify-content: space-around; 
+            background: var(--panel-bg); 
+            padding: 15px 0; 
+            border-bottom: 2px solid var(--neon-green); 
+            box-shadow: 0 5px 15px rgba(0,0,0,0.7); 
+            font-weight: bold;
+            z-index: 10;
+        }
+        
+        .stat-label { color: #888; font-size: 0.9rem; margin-right: 5px; }
+        .stat-val { color: var(--neon-green); font-size: 1.3rem; text-shadow: 0 0 5px var(--neon-green); }
+        .stat-lives { color: var(--neon-red); text-shadow: 0 0 5px var(--neon-red); }
+        .stat-wave { color: var(--neon-blue); text-shadow: 0 0 5px var(--neon-blue); }
+
+        /* Contentor do Jogo e Canvas */
+        #game-container {
+            position: relative;
+            margin: 10px 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas { 
+            background: #111; 
+            border: 2px solid #333; 
+            border-radius: 4px;
+            max-width: 98vw; /* Garante que cabe em ecrãs pequenos */
+            height: auto;
+            cursor: crosshair; 
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        
+        /* Overlay de Tutorial e Game Over */
+        #overlay { 
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            background: rgba(0,0,0,0.92); 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center; 
+            text-align: center; 
+            z-index: 100; 
+            padding: 20px; 
+            box-sizing: border-box; 
+            border-radius: 4px;
+        }
+        
+        #tutorial-box { 
+            background: #1a1a1a; 
+            border: 1px solid var(--neon-blue); 
+            padding: 25px; 
+            border-radius: 12px; 
+            margin-bottom: 25px; 
+            max-width: 400px; 
+            box-shadow: 0 0 15px rgba(52, 152, 219, 0.3);
+        }
+
+        #tutorial-box h2 { color: var(--neon-green); margin-top: 0; font-size: 1.8rem; text-shadow: 0 0 5px var(--neon-green); }
+        #tutorial-box p { font-size: 1.1rem; line-height: 1.6; color: #ccc; margin: 10px 0; }
+        #tutorial-box b { color: #fff; }
+        
+        .btn-start { 
+            background: var(--neon-green); 
+            border: none; 
+            color: #000; 
+            padding: 18px 50px; 
+            font-size: 1.3rem; 
+            font-weight: bold; 
+            border-radius: 50px; 
+            cursor: pointer; 
+            box-shadow: 0 0 20px rgba(46, 204, 113, 0.6); 
+            transition: all 0.3s ease; 
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-start:hover { 
+            transform: scale(1.05); 
+            box-shadow: 0 0 30px rgba(46, 204, 113, 0.8); 
+        }
+
+        .mobile-hint { font-size: 0.9rem; color: #666; margin-top: 15px; font-style: italic; }
+        
+        /* Ajustes para ecrãs muito pequenos */
+        @media (max-width: 480px) {
+            #ui-header { padding: 10px 0; }
+            .stat-val { font-size: 1.1rem; }
+            #tutorial-box { padding: 15px; }
+            #tutorial-box h2 { font-size: 1.5rem; }
+            .btn-start { padding: 15px 35px; font-size: 1.1rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-header">
+        <div><span class="stat-label">💰</span><span id="money" class="stat-val">120</span></div>
+        <div><span class="stat-label">❤️</span><span id="lives" class="stat-val stat-lives">5</span></div>
+        <div><span class="stat-label">🌊</span><span id="wave" class="stat-val stat-wave">1</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="tdCanvas" width="600" height="400"></canvas>
+        
+        <div id="overlay">
+            <div id="tutorial-box">
+                <h2 id="msg-title">TOWER<span style="color:var(--neon-red)">DEFENSE</span></h2>
+                <div id="msg-body">
+                    <p>1. Inimigos atacam da <b>direita</b>.</p>
+                    <p>2. Clica/Toca no mapa para posicionar Torres (Custo: <b>$60</b>).</p>
+                    <p>3. A cada 5 vagas, prepara-te para um <b>BOSS</b>!</p>
+                    <p style="color: var(--neon-red); font-weight: bold; margin-top: 15px;">Dificuldade Alta: Eles aceleram rápido!</p>
+                </div>
+            </div>
+            <button class="btn-start" onclick="initGame()" id="btn-text">INICIAR DEFESA</button>
+            <p class="mobile-hint">Joga no PC ou Telemóvel</p>
+        </div>
+    </div>
+
+<script>
+    // --- CONFIGURAÇÃO E VARIÁVEIS GERAIS ---
+    const canvas = document.getElementById('tdCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Estado inicial do jogo
+    let money = 120;
+    let lives = 5;
+    let wave = 1;
+    let gameRunning = false;
+    let towers = [];
+    let enemies = [];
+    let projectiles = [];
+    let frameCount = 0;
+    let enemySpawnRate = 90; // Frames entre cada spawn
+
+    // --- SISTEMA DE INPUT (RATO E TOQUE) CORRIGIDO ---
+    // Função vital para calcular a posição exata, ignorando scrolls ou redimensionamento CSS
+    function getCanvasCoordinates(e) {
+        const rect = canvas.getBoundingClientRect();
+        
+        // Calcula o rácio entre a resolução interna (width/height) e o tamanho exibido (rect)
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        
+        // Obtém as coordenadas brutas do clique ou toque
+        const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+        const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+
+        // Retorna a posição ajustada à grelha interna do jogo
+        return {
+            x: (clientX - rect.left) * scaleX,
+            y: (clientY - rect.top) * scaleY
+        };
+    }
+
+    function handlePlaceTower(e) {
+        if (!gameRunning) return;
+        
+        const pos = getCanvasCoordinates(e);
+        
+        // Regras de posicionamento: Não na base (x<50) e ter dinheiro
+        if (pos.x > 55 && money >= 60) {
+            // Verifica se já não há uma torre muito próxima (opcional, mas bom para UX)
+            const tooClose = towers.some(t => Math.hypot(t.x - pos.x, t.y - pos.y) < 25);
+            
+            if (!tooClose) {
+                towers.push(new Tower(pos.x, pos.y));
+                money -= 60;
+                updateUI();
+                
+                // Feedback visual rápido no local do clique
+                drawPlacementFeedback(pos.x, pos.y, true);
+            } else {
+                drawPlacementFeedback(pos.x, pos.y, false); // Feedback de erro
+            }
+        } else if (money < 60) {
+            // Feedback visual de falta de dinheiro (pode piscar a UI)
+            document.getElementById('money').style.color = 'red';
+            setTimeout(() => document.getElementById('money').style.color = 'var(--neon-green)', 300);
+        }
+    }
+
+    // Feedback visual simples ao colocar torre
+    function drawPlacementFeedback(x, y, success) {
+        ctx.fillStyle = success ? "rgba(46, 204, 113, 0.5)" : "rgba(231, 76, 60, 0.5)";
+        ctx.beginPath();
+        ctx.arc(x, y, 20, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    // Adiciona os event listeners para PC e Mobile
+    canvas.addEventListener('mousedown', handlePlaceTower);
+    canvas.addEventListener('touchstart', (e) => {
+        // Impede comportamentos padrão do browser (como scroll) durante o jogo
+        if (gameRunning) e.preventDefault(); 
+        handlePlaceTower(e);
+    }, { passive: false });
+
+
+    // --- CLASSES DO JOGO ---
+
+    // Classe Inimigo
+    class Enemy {
+        constructor(isBoss = false) {
+            this.x = canvas.width + 20;
+            // Spawn numa altura aleatória, evitando as bordas extremas
+            this.y = 60 + Math.random() * (canvas.height - 120);
+            this.isBoss = isBoss;
+            this.size = isBoss ? 35 : 20;
+            
+            // Atributos escaláveis com a Vaga (Wave)
+            // Hardcore: HP sobe depressa, velocidade sobe depressa
+            this.hp = (isBoss ? 35 : 5) + (wave * 2.5); 
+            this.maxHp = this.hp;
+            this.speed = (isBoss ? 0.75 : 1.3) + (wave * 0.14); // Ficam muito rápidos
+            
+            this.color = isBoss ? "#9b59b6" : "#e74c3c"; // Roxo para Boss, Vermelho para normal
+            this.reward = isBoss ? 60 : 15;
+        }
+
+        update() {
+            this.x -= this.speed; // Movem-se da direita para a esquerda
+            this.draw();
+        }
+
+        draw() {
+            // Efeito de brilho neon no inimigo
+            ctx.fillStyle = this.color;
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = this.color;
+            ctx.fillRect(this.x, this.y, this.size, this.size);
+            ctx.shadowBlur = 0; // Reset blur para não afetar outros desenhos
+            
+            // Barra de Vida (HP) por cima do inimigo
+            const barW = this.size;
+            const barH = 5;
+            const barY = this.y - 12;
+            
+            ctx.fillStyle = "#333"; // Fundo da barra
+            ctx.fillRect(this.x, barY, barW, barH);
+            
+            ctx.fillStyle = (this.hp > this.maxHp * 0.4) ? "#2ecc71" : "#f1c40f"; // Verde -> Amarelo se HP baixo
+            if (this.hp < this.maxHp * 0.15) ctx.fillStyle = "#e74c3c"; // Vermelho se quase morto
+            
+            const currentBarW = (this.hp / this.maxHp) * barW;
+            ctx.fillRect(this.x, barY, currentBarW, barH);
+        }
+    }
+
+    // Classe Torre
+    class Tower {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.range = 165;
+            this.cooldown = 0;
+            this.fireRate = 28; // Frames entre disparos (menor = mais rápido)
+        }
+
+        draw() {
+            // Corpo da Torre (Azul Neon)
+            ctx.fillStyle = "#3498db";
+            ctx.shadowBlur = 8;
+            ctx.shadowColor = "#3498db";
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 15, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            // Detalhe visual (anel branco)
+            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            // Canhão (aponta para a direita por padrão)
+            ctx.fillStyle = "#2980b9";
+            ctx.fillRect(this.x - 4, this.y - 22, 8, 16);
+            
+            // Opcional: Desenhar o alcance ao colocar (debug)
+            // ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.beginPath(); ctx.arc(this.x, this.y, this.range, 0, Math.PI*2); ctx.stroke();
+        }
+
+        update() {
+            if (this.cooldown > 0) this.cooldown--;
+            
+            if (this.cooldown <= 0 && enemies.length > 0) {
+                // Lógica de Alvo: Encontra o inimigo mais próximo da base (menor X) que está no alcance
+                let target = null;
+                let bestX = canvas.width + 100;
+
+                for (let i = 0; i < enemies.length; i++) {
+                    const en = enemies[i];
+                    const dist = Math.hypot(en.x + en.size/2 - this.x, en.y + en.size/2 - this.y);
+                    
+                    if (dist < this.range && en.x < bestX) {
+                        bestX = en.x;
+                        target = en;
+                    }
+                }
+
+                if (target) {
+                    this.fire(target);
+                }
+            }
+            this.draw();
+        }
+
+        fire(target) {
+            projectiles.push(new Projectile(this.x, this.y - 15, target));
+            // Hardcore: Torres ganham ligeira velocidade de tiro com as vagas
+            this.cooldown = Math.max(8, this.fireRate - Math.floor(wave / 2)); 
+        }
+    }
+
+    // Classe Projetil (Bala)
+    class Projectile {
+        constructor(x, y, target) {
+            this.x = x;
+            this.y = y;
+            // Guarda a posição do alvo no momento do disparo (não segue o inimigo)
+            this.target = target;
+            this.tx = target.x + target.size / 2;
+            this.ty = target.y + target.size / 2;
+            this.speed = 12;
+            this.damage = 1;
+        }
+
+        update() {
+            // Move a bala em direção ao ponto alvo
+            const dx = this.tx - this.x;
+            const dy = this.ty - this.y;
+            const dist = Math.hypot(dx, dy);
+            
+            if (dist < this.speed) {
+                // Chegou ao destino
+                this.hit();
+                return false; // Indica que deve ser removida
+            } else {
+                // Move proporcionalmente
+                this.x += (dx / dist) * this.speed;
+                this.y += (dy / dist) * this.speed;
+                this.draw();
+                return true; // Continua ativa
+            }
+        }
+
+        draw() {
+            ctx.fillStyle = "#f1c40f"; // Amarelo Neon
+            ctx.shadowBlur = 5; ctx.shadowColor = "#f1c40f";
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, 4, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+
+        hit() {
+            // Verifica se o inimigo ainda existe e se está perto do ponto de impacto
+            // (Deteção de colisão simples no ponto final)
+            if (enemies.includes(this.target)) {
+                const en = this.target;
+                const distToEn = Math.hypot(en.x + en.size/2 - this.tx, en.y + en.size/2 - this.ty);
+                
+                // Se o inimigo não se moveu muito rápido, conta como hit
+                if (distToEn < en.size) { 
+                    en.hp -= this.damage;
+                    if (en.hp <= 0) {
+                        enemyKilled(en);
+                    }
+                }
+            }
+        }
+    }
+
+
+    // --- LÓGICA GERAL DO JOGO E LOOP PRINCIPAL ---
+
+    function updateUI() {
+        document.getElementById('money').innerText = money;
+        document.getElementById('lives').innerText = lives;
+        document.getElementById('wave').innerText = wave;
+    }
+
+    function enemyKilled(enemy) {
+        money += enemy.reward;
+        enemies.splice(enemies.indexOf(enemy), 1);
+        updateUI();
+        
+        // Verifica se a vaga acabou (todos os inimigos mortos e nenhum Boss pendente)
+        // (Nota: A lógica de subir de vaga está simplificada aqui para o Boss)
+    }
+
+    // Inicializa ou reinicia o jogo
+    function initGame() {
+        if (lives <= 0) {
+            // Reload completo para fazer reset se morreu
+            location.reload();
+            return;
+        }
+        
+        // Esconde o menu
+        document.getElementById('overlay').style.display = 'none';
+        
+        // Setup inicial
+        gameRunning = true;
+        towers = [];
+        enemies = [];
+        projectiles = [];
+        frameCount = 0;
+        
+        updateUI();
+        gameLoop(); // Começa o loop
+    }
+
+    function triggerGameOver() {
+        gameRunning = false;
+        
+        // Atualiza o menu overlay para modo Game Over
+        document.getElementById('overlay').style.display = 'flex';
+        document.getElementById('msg-title').innerText = "FIM DE JOGO";
+        document.getElementById('msg-title').style.color = "var(--neon-red)";
+        
+        document.getElementById('msg-body').innerHTML = `
+            <p>A tua base foi destruída!</p>
+            <p style="font-size:1.4rem;">Vagas Defendidas: <b style="color:var(--neon-blue)">${wave}</b></p>
+        `;
+        
+        document.getElementById('btn-text').innerText = "TENTAR NOVAMENTE";
+    }
+
+    // O Loop Principal (executado a ~60fps)
+    function gameLoop() {
+        if (!gameRunning) return;
+        
+        // 1. Limpar o Canvas
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        frameCount++;
+
+        // 2. Desenhar Cenário (Área da Base à esquerda)
+        ctx.fillStyle = "rgba(231, 76, 60, 0.1)"; // Zona de perigo vermelha
+        ctx.fillRect(0, 0, 50, canvas.height);
+        ctx.strokeStyle = "rgba(231, 76, 60, 0.5)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, 0, 50, canvas.height);
+
+        // 3. Gestão de Inimigos (Spawn)
+        // Hardcore: Spawn rate diminui com o tempo (mais inimigos)
+        const currentSpawnRate = Math.max(12, enemySpawnRate - wave * 4);
+        if (frameCount % currentSpawnRate === 0) {
+            // A cada 5 vagas, garante que não spawna normais se houver Boss
+            if (wave % 5 === 0) {
+                if (!enemies.some(e => e.isBoss)) {
+                    enemies.push(new Enemy(true)); // Spawn Boss
+                    // Pequeno bónus de dinheiro para ajudar no Boss
+                    money += 20; updateUI();
+                }
+            } else {
+                enemies.push(new Enemy(false)); // Spawn Normal
+            }
+            
+            // Lógica para subir de vaga: A cada X inimigos que aparecem
+            if (frameCount % 600 === 0) {
+                wave++;
+                updateUI();
+                // Feedback visual de nova vaga (pode piscar o ecrã)
+            }
+        }
+
+        // 4. Atualizar e Desenhar Torres
+        towers.forEach(tower => tower.update());
+
+        // 5. Atualizar e Desenhar Projetéis (Bolas)
+        // Usa-se um filtro reverso para remover balas que atingiram o alvo
+        projectiles = projectiles.filter(proj => proj.update());
+
+        // 6. Atualizar e Desenhar Inimigos, verificar dano à base
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            const en = enemies[i];
+            en.update();
+            
+            // Verifica se o inimigo chegou à base (X < 50)
+            if (en.x < 50 - en.size / 2) {
+                lives--;
+                updateUI();
+                enemies.splice(i, 1); // Remove inimigo
+                
+                // Feedback visual de dano (pode tremer o canvas)
+                
+                if (lives <= 0) {
+                    triggerGameOver();
+                    return; // Para o loop imediatamente
+                }
+            }
+        }
+
+        // 7. Chamar o próximo frame
+        requestAnimationFrame(gameLoop);
+    }
+
+    // -- INICIALIZAÇÃO DA UI NO CARREGAMENTO --
+    // Garante que os valores iniciais aparecem antes de começar
+    updateUI();
+
+</script>
+</body>
+</html>
